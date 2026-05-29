@@ -1,0 +1,1370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="WiFi-SpiderWeb — OpenWrt Cyber Defense Dashboard" />
+  <title>WiFi-SpiderWeb · Cyber Defense Dashboard</title>
+
+  <!-- ── Tailwind CSS Play CDN ──────────────────────────────────────────── -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- ── Google Fonts: Inter + JetBrains Mono ──────────────────────────── -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <!-- ── Tailwind config (must come after CDN) ──────────────────────────── -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'Menlo', 'Consolas', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- ── Custom CSS: animations, scrollbars, canvas ────────────────────── -->
+  <style>
+    /* ─── Body ─── */
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { font-family: 'Inter', system-ui, sans-serif; }
+
+    /* ─── Toggle button: pulse ring when active ─── */
+    @keyframes btn-pulse {
+      0%   { box-shadow: 0 0 0 0   rgba(16, 185, 129, 0.55); }
+      60%  { box-shadow: 0 0 0 14px rgba(16, 185, 129, 0);   }
+      100% { box-shadow: 0 0 0 0   rgba(16, 185, 129, 0);    }
+    }
+    .btn-pulse { animation: btn-pulse 1.8s cubic-bezier(0.4,0,0.6,1) infinite; }
+
+    /* ─── Status dot blink ─── */
+    @keyframes dot-blink {
+      0%, 100% { opacity: 1;   }
+      50%       { opacity: 0.2; }
+    }
+    .dot-blink { animation: dot-blink 1.4s ease-in-out infinite; }
+
+    /* ─── Log entry slide-in ─── */
+    @keyframes slide-in {
+      from { opacity: 0; transform: translateX(-6px); }
+      to   { opacity: 1; transform: translateX(0);    }
+    }
+    .log-entry { animation: slide-in 0.18s ease-out forwards; }
+
+    /* ─── Table row fade-in ─── */
+    @keyframes row-in {
+      from { opacity: 0; transform: translateY(-4px); }
+      to   { opacity: 1; transform: translateY(0);    }
+    }
+    .row-in { animation: row-in 0.28s ease-out forwards; }
+
+    /* ─── Threat badge critical pulse ─── */
+    @keyframes badge-pulse {
+      0%, 100% { opacity: 1;   }
+      50%       { opacity: 0.5; }
+    }
+    .badge-critical { animation: badge-pulse 0.9s ease-in-out infinite; }
+
+    /* ─── Stat bar transition ─── */
+    .stat-bar { transition: width 0.75s cubic-bezier(0.4, 0, 0.2, 1); }
+
+    /* ─── Terminal scrollbar ─── */
+    #terminal::-webkit-scrollbar         { width: 5px; }
+    #terminal::-webkit-scrollbar-track   { background: #0f172a; }
+    #terminal::-webkit-scrollbar-thumb   { background: #334155; border-radius: 3px; }
+    #terminal::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+    /* ─── Hex grid subtle background on header ─── */
+    .hex-bg {
+      background-image:
+        radial-gradient(circle at 1px 1px, rgba(30,58,95,0.06) 1px, transparent 0);
+      background-size: 28px 28px;
+    }
+
+    /* ─── Card hover lift ─── */
+    .card-hover { transition: box-shadow 0.2s, transform 0.2s; }
+    .card-hover:hover { box-shadow: 0 8px 30px rgba(0,0,0,0.09); transform: translateY(-1px); }
+
+    /* ─── Toggled ring border animation ─── */
+    @keyframes ring-spin {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+    .ring-spin { animation: ring-spin 3s linear infinite; }
+
+    /* ─── Glow on active metrics ─── */
+    .num-flash { transition: color 0.4s; }
+  </style>
+</head>
+
+<!-- ════════════════════════════════════════════════════════════════════════
+     BODY
+════════════════════════════════════════════════════════════════════════ -->
+<body class="bg-slate-100 min-h-screen text-slate-800 antialiased">
+
+<!-- ══════════════════════════════════════════════════════════════════════
+     HEADER
+══════════════════════════════════════════════════════════════════════ -->
+<header class="bg-white border-b border-slate-200 shadow-sm sticky top-0 z-50 hex-bg">
+  <div class="max-w-screen-xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4 flex-wrap">
+
+    <!-- Logo + Title -->
+    <div class="flex items-center gap-3 select-none">
+      <div class="w-11 h-11 bg-slate-900 rounded-2xl flex items-center justify-center shadow-md flex-shrink-0">
+        <!-- Spider SVG -->
+        <svg viewBox="0 0 28 28" fill="none" class="w-7 h-7" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="14" cy="14" r="4" fill="#34d399"/>
+          <!-- 8 legs -->
+          <path d="M14 10 C12 7 9 6 6 5"   stroke="#34d399" stroke-width="1.4" stroke-linecap="round"/>
+          <path d="M14 10 C16 7 19 6 22 5"  stroke="#34d399" stroke-width="1.4" stroke-linecap="round"/>
+          <path d="M11 12 C8 10.5 5 11 3 10" stroke="#34d399" stroke-width="1.4" stroke-linecap="round"/>
+          <path d="M17 12 C20 10.5 23 11 25 10" stroke="#34d399" stroke-width="1.4" stroke-linecap="round"/>
+          <path d="M11 16 C8 17.5 5 17 3 18" stroke="#34d399" stroke-width="1.4" stroke-linecap="round"/>
+          <path d="M17 16 C20 17.5 23 17 25 18" stroke="#34d399" stroke-width="1.4" stroke-linecap="round"/>
+          <path d="M14 18 C12 21 9 22 6 23"  stroke="#34d399" stroke-width="1.4" stroke-linecap="round"/>
+          <path d="M14 18 C16 21 19 22 22 23" stroke="#34d399" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-sm font-bold text-slate-900 tracking-tight leading-none">WiFi-SpiderWeb</h1>
+        <p class="text-xs text-slate-400 font-mono mt-0.5">Cyber Defense · OpenWrt ExtRoot</p>
+      </div>
+    </div>
+
+    <!-- Center: WS status + quick badges -->
+    <div class="hidden md:flex items-center gap-2.5 text-xs">
+      <!-- Connection pill -->
+      <div id="connPill" class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-full px-3 py-1.5 transition-colors">
+        <div id="connDot" class="w-2 h-2 rounded-full bg-slate-300 flex-shrink-0"></div>
+        <span id="connLabel" class="text-slate-500 font-medium">Offline</span>
+      </div>
+      <!-- Threat count -->
+      <div class="flex items-center gap-1.5 bg-red-50 border border-red-200 rounded-full px-3 py-1.5">
+        <svg class="w-3.5 h-3.5 text-red-500" viewBox="0 0 20 20" fill="currentColor">
+          <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
+        </svg>
+        <span id="hdrThreats" class="font-bold text-red-600">0</span>
+        <span class="text-red-400">active threats</span>
+      </div>
+      <!-- Interface badge -->
+      <div class="flex items-center gap-1.5 bg-sky-50 border border-sky-200 rounded-full px-3 py-1.5">
+        <div id="ifaceDot" class="w-2 h-2 rounded-full bg-sky-400 dot-blink flex-shrink-0"></div>
+        <span class="font-mono font-semibold text-sky-600" id="ifaceBadge">wlan0mon</span>
+      </div>
+    </div>
+
+    <!-- Defense Toggle Button -->
+    <button id="defenseBtn" onclick="Dashboard.toggle()"
+      class="relative flex items-center gap-2.5 px-5 py-2.5 rounded-xl font-semibold text-sm
+             bg-slate-800 text-white border-2 border-slate-700
+             hover:bg-slate-700 active:scale-95
+             transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-400
+             select-none cursor-pointer">
+      <!-- Spinning ring (only when active) -->
+      <span id="btnRing" class="hidden absolute inset-[-3px] rounded-[14px] border-2 border-dashed border-emerald-400 opacity-60 ring-spin pointer-events-none"></span>
+      <span id="btnIcon" class="text-lg leading-none">🕷</span>
+      <span id="btnText">Activate Spider-Web Defense</span>
+      <!-- Pulse dot when active -->
+      <span id="btnActiveDot" class="hidden w-2 h-2 rounded-full bg-emerald-300 dot-blink flex-shrink-0"></span>
+    </button>
+
+  </div>
+</header>
+
+<!-- ══════════════════════════════════════════════════════════════════════
+     QUICK STAT BAR
+══════════════════════════════════════════════════════════════════════ -->
+<div class="bg-white border-b border-slate-100">
+  <div class="max-w-screen-xl mx-auto px-4 sm:px-6">
+    <div class="flex items-center gap-0 overflow-x-auto">
+
+      <!-- CPU -->
+      <div class="flex items-center gap-3 px-4 py-2.5 border-r border-slate-100 flex-shrink-0">
+        <span class="text-xs font-medium text-slate-400">CPU</span>
+        <div class="w-24 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+          <div id="hdrCpuBar" class="h-full bg-blue-500 rounded-full stat-bar" style="width:0%"></div>
+        </div>
+        <span id="hdrCpuPct" class="text-xs font-bold text-slate-700 font-mono w-7 text-right">0%</span>
+      </div>
+
+      <!-- RAM -->
+      <div class="flex items-center gap-3 px-4 py-2.5 border-r border-slate-100 flex-shrink-0">
+        <span class="text-xs font-medium text-slate-400">RAM</span>
+        <div class="w-24 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+          <div id="hdrRamBar" class="h-full bg-violet-500 rounded-full stat-bar" style="width:0%"></div>
+        </div>
+        <span id="hdrRamPct" class="text-xs font-bold text-slate-700 font-mono w-7 text-right">0%</span>
+      </div>
+
+      <!-- Deauths -->
+      <div class="flex items-center gap-2 px-4 py-2.5 border-r border-slate-100 flex-shrink-0">
+        <span class="text-xs font-medium text-slate-400">Deauths</span>
+        <span id="hdrDeauths" class="text-xs font-bold text-red-600 font-mono">0</span>
+      </div>
+
+      <!-- Packets -->
+      <div class="flex items-center gap-2 px-4 py-2.5 border-r border-slate-100 flex-shrink-0">
+        <span class="text-xs font-medium text-slate-400">Pkts</span>
+        <span id="hdrPkts" class="text-xs font-bold text-slate-700 font-mono">0</span>
+      </div>
+
+      <!-- Honeypots -->
+      <div class="flex items-center gap-2 px-4 py-2.5 border-r border-slate-100 flex-shrink-0">
+        <span class="text-xs font-medium text-slate-400">Honeypots</span>
+        <span id="hdrHoneypots" class="text-xs font-bold text-emerald-600 font-mono">0</span>
+      </div>
+
+      <!-- Uptime -->
+      <div class="flex items-center gap-2 px-4 py-2.5 flex-shrink-0 ml-auto">
+        <div class="w-1.5 h-1.5 rounded-full bg-slate-300" id="uptimeDot"></div>
+        <span class="text-xs text-slate-400">Uptime</span>
+        <span id="hdrUptime" class="text-xs font-mono font-bold text-slate-600">00:00:00</span>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════════
+     MAIN GRID
+══════════════════════════════════════════════════════════════════════ -->
+<main class="max-w-screen-xl mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+  <!-- ─── COL A: RADAR (4 cols) ──────────────────────────────────────────── -->
+  <div class="lg:col-span-4 flex flex-col gap-5">
+
+    <!-- RSSI Radar Card -->
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden card-hover">
+      <!-- Card header -->
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
+        <div class="flex items-center gap-2">
+          <div class="w-2 h-2 rounded-full bg-emerald-500 dot-blink" id="radarDot"></div>
+          <h2 class="text-sm font-semibold text-slate-800">RSSI Triangulation Radar</h2>
+        </div>
+        <span class="text-xs text-slate-400 font-mono" id="radarTs">--:--:--</span>
+      </div>
+
+      <!-- Canvas container: always square -->
+      <div class="relative bg-gray-950" style="aspect-ratio:1/1; min-height:240px; max-height:360px;">
+        <canvas id="radarCanvas" class="absolute inset-0 w-full h-full"></canvas>
+
+        <!-- No-signal overlay (hidden when active) -->
+        <div id="radarOverlay" class="absolute inset-0 flex flex-col items-center justify-center gap-2">
+          <svg class="w-10 h-10 text-slate-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+              d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0"/>
+          </svg>
+          <span class="text-slate-600 text-xs font-mono">Defense system offline</span>
+        </div>
+      </div>
+
+      <!-- Zone legend -->
+      <div class="grid grid-cols-4 gap-0 border-t border-slate-100 bg-slate-50 divide-x divide-slate-100">
+        <div class="flex flex-col items-center gap-0.5 py-2.5">
+          <div class="w-2.5 h-2.5 rounded-full bg-red-500"></div>
+          <span class="text-xs text-slate-500 font-mono">&lt;5m</span>
+        </div>
+        <div class="flex flex-col items-center gap-0.5 py-2.5">
+          <div class="w-2.5 h-2.5 rounded-full bg-amber-500"></div>
+          <span class="text-xs text-slate-500 font-mono">5–20m</span>
+        </div>
+        <div class="flex flex-col items-center gap-0.5 py-2.5">
+          <div class="w-2.5 h-2.5 rounded-full bg-blue-500"></div>
+          <span class="text-xs text-slate-500 font-mono">20–50m</span>
+        </div>
+        <div class="flex flex-col items-center gap-0.5 py-2.5">
+          <div class="w-2.5 h-2.5 rounded-full bg-slate-400"></div>
+          <span class="text-xs text-slate-500 font-mono">&gt;50m</span>
+        </div>
+      </div>
+
+      <!-- Closest attacker summary -->
+      <div id="radarSummary" class="px-5 py-3 border-t border-slate-100 min-h-[52px] flex items-center">
+        <p class="text-xs text-slate-400 text-center w-full">No attackers on radar</p>
+      </div>
+    </div>
+
+    <!-- System Status Mini-card -->
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm card-hover">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
+        <h2 class="text-sm font-semibold text-slate-800">System Status</h2>
+        <span id="sysBadge" class="text-xs bg-slate-100 text-slate-500 border border-slate-200 rounded-full px-2.5 py-0.5 font-medium transition-colors">Standby</span>
+      </div>
+      <div class="p-5 grid grid-cols-2 gap-5">
+        <!-- CPU gauge -->
+        <div class="flex flex-col gap-2">
+          <div class="flex justify-between items-baseline">
+            <span class="text-xs font-medium text-slate-500">CPU</span>
+            <span id="cpuPct" class="text-sm font-bold font-mono text-blue-600">0%</span>
+          </div>
+          <div class="h-2 bg-slate-100 rounded-full overflow-hidden">
+            <div id="cpuBar" class="h-full bg-gradient-to-r from-blue-400 to-blue-600 rounded-full stat-bar" style="width:0%"></div>
+          </div>
+        </div>
+        <!-- RAM gauge -->
+        <div class="flex flex-col gap-2">
+          <div class="flex justify-between items-baseline">
+            <span class="text-xs font-medium text-slate-500">RAM</span>
+            <span id="ramPct" class="text-sm font-bold font-mono text-violet-600">0%</span>
+          </div>
+          <div class="h-2 bg-slate-100 rounded-full overflow-hidden">
+            <div id="ramBar" class="h-full bg-gradient-to-r from-violet-400 to-violet-600 rounded-full stat-bar" style="width:0%"></div>
+          </div>
+        </div>
+        <!-- Packets -->
+        <div class="flex flex-col">
+          <span class="text-xs text-slate-400 mb-1">Packets Seen</span>
+          <span id="pktsNum" class="text-2xl font-bold font-mono text-slate-800 num-flash">0</span>
+        </div>
+        <!-- Session -->
+        <div class="flex flex-col">
+          <span class="text-xs text-slate-400 mb-1">Session Up</span>
+          <span id="uptimeNum" class="text-2xl font-bold font-mono text-slate-800">00:00</span>
+        </div>
+      </div>
+      <!-- Bottom counters -->
+      <div class="grid grid-cols-3 border-t border-slate-100 divide-x divide-slate-100">
+        <div class="py-3 text-center">
+          <div class="text-xs text-slate-400 mb-0.5">Deauths</div>
+          <div id="deauthNum" class="text-lg font-bold font-mono text-red-500">0</div>
+        </div>
+        <div class="py-3 text-center">
+          <div class="text-xs text-slate-400 mb-0.5">Disassocs</div>
+          <div id="disassocNum" class="text-lg font-bold font-mono text-amber-500">0</div>
+        </div>
+        <div class="py-3 text-center">
+          <div class="text-xs text-slate-400 mb-0.5">Honeypots</div>
+          <div id="honeypotNum" class="text-lg font-bold font-mono text-emerald-500">0</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ─── COL B: TERMINAL (8 cols) ────────────────────────────────────────── -->
+  <div class="lg:col-span-8 flex flex-col gap-5">
+
+    <!-- Live Terminal -->
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden card-hover flex-1">
+      <!-- Terminal header -->
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-slate-50">
+        <div class="flex items-center gap-3">
+          <!-- macOS traffic lights -->
+          <div class="flex gap-1.5">
+            <div class="w-3 h-3 rounded-full bg-red-400 border border-red-300"></div>
+            <div class="w-3 h-3 rounded-full bg-amber-400 border border-amber-300"></div>
+            <div class="w-3 h-3 rounded-full bg-emerald-400 border border-emerald-300"></div>
+          </div>
+          <div class="flex items-center gap-2">
+            <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2v-4M9 21H5a2 2 0 01-2-2v-4m0 0h18"/>
+            </svg>
+            <h2 class="text-sm font-semibold text-slate-700">Network Event Terminal</h2>
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="text-xs text-slate-400 font-mono" id="logCountBadge">0 events</span>
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" id="autoScrollChk" checked class="w-3 h-3 rounded accent-emerald-500" />
+            <span class="text-xs text-slate-400">Auto-scroll</span>
+          </label>
+          <button onclick="Dashboard.clearLog()"
+            class="text-xs text-slate-400 hover:text-slate-600 font-mono px-2 py-0.5 rounded border border-slate-200 hover:border-slate-300 transition-colors">
+            clear
+          </button>
+        </div>
+      </div>
+
+      <!-- Terminal output -->
+      <div id="terminal" class="bg-slate-950 h-72 lg:h-96 overflow-y-auto p-4 font-mono text-xs leading-relaxed">
+        <div class="text-slate-600 select-none">┌─ Spider-Web Cyber Defense Terminal ──────────────────────────────┐</div>
+        <div class="text-slate-600 select-none">│  OpenWrt · wlan0mon · BPF: type mgt subtype deauth               │</div>
+        <div class="text-slate-600 select-none">└──────────────────────────────────────────────────────────────────┘</div>
+        <div class="mt-2 text-emerald-500 log-entry">▶  System ready. Toggle the defense button to begin monitoring.</div>
+      </div>
+
+      <!-- Terminal footer bar -->
+      <div class="flex items-center justify-between px-4 py-2 bg-slate-900 border-t border-slate-800">
+        <div class="flex items-center gap-2">
+          <div id="termStatusDot" class="w-1.5 h-1.5 rounded-full bg-slate-600"></div>
+          <span id="termStatusText" class="text-xs text-slate-500 font-mono">idle</span>
+        </div>
+        <span class="text-xs text-slate-600 font-mono" id="termClock">--:--:--</span>
+      </div>
+    </div>
+
+  </div>
+
+</main>
+
+<!-- ══════════════════════════════════════════════════════════════════════
+     ATTACKER PROFILES TABLE
+══════════════════════════════════════════════════════════════════════ -->
+<section class="max-w-screen-xl mx-auto px-4 sm:px-6 pb-8">
+  <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden card-hover">
+
+    <!-- Table header -->
+    <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-white">
+      <div class="flex items-center gap-3">
+        <h2 class="text-sm font-semibold text-slate-800">Attacker Profiles</h2>
+        <span id="attackerBadge" class="text-xs bg-slate-100 text-slate-500 rounded-full px-2.5 py-0.5 font-semibold border border-slate-200">
+          0 captured
+        </span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="Dashboard.exportJSON()"
+          class="flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-700 font-medium
+                 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+          </svg>
+          Export JSON
+        </button>
+        <button onclick="Dashboard.clearAttackers()"
+          class="text-xs text-slate-400 hover:text-red-600 font-medium
+                 px-3 py-1.5 rounded-lg border border-slate-200 hover:border-red-200 hover:bg-red-50 transition-colors">
+          Clear All
+        </button>
+      </div>
+    </div>
+
+    <!-- Scrollable table -->
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs min-w-[800px]">
+        <thead class="bg-slate-50 border-b border-slate-200 sticky top-0">
+          <tr>
+            <th class="px-4 py-3 text-left font-semibold text-slate-400 w-8">#</th>
+            <th class="px-4 py-3 text-left font-semibold text-slate-500">MAC Address</th>
+            <th class="px-4 py-3 text-left font-semibold text-slate-500">First Seen</th>
+            <th class="px-4 py-3 text-left font-semibold text-slate-500">Last Seen</th>
+            <th class="px-4 py-3 text-right font-semibold text-slate-500">Frames</th>
+            <th class="px-4 py-3 text-right font-semibold text-slate-500">RSSI</th>
+            <th class="px-4 py-3 text-left font-semibold text-slate-500">Distance Est.</th>
+            <th class="px-4 py-3 text-left font-semibold text-slate-500">WebRTC / IP Leak</th>
+            <th class="px-4 py-3 text-center font-semibold text-slate-500">Threat</th>
+            <th class="px-4 py-3 text-center font-semibold text-slate-500">Action</th>
+          </tr>
+        </thead>
+        <tbody id="tblBody">
+          <!-- Empty state -->
+          <tr id="emptyRow">
+            <td colspan="10" class="px-4 py-16 text-center">
+              <div class="flex flex-col items-center gap-3 select-none">
+                <svg class="w-10 h-10 text-slate-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                    d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+                </svg>
+                <p class="text-slate-400 font-medium">No attacker profiles captured</p>
+                <p class="text-slate-300 text-xs">Activate the defense system to begin monitoring</p>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════
+     FOOTER
+══════════════════════════════════════════════════════════════════════ -->
+<footer class="bg-white border-t border-slate-200">
+  <div class="max-w-screen-xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
+    <div class="text-xs text-slate-400">
+      WiFi-SpiderWeb v1.0 &nbsp;·&nbsp; OpenWrt Cyber Defense
+      &nbsp;·&nbsp; <span class="font-mono">spider_core.py + spider_attacker.py</span>
+    </div>
+    <div class="flex items-center gap-3 text-xs text-slate-400">
+      <span id="footerMock" class="font-mono bg-amber-50 border border-amber-200 text-amber-600 px-2 py-0.5 rounded">MOCK MODE</span>
+      <span class="font-mono" id="footerClock">--:--:--</span>
+    </div>
+  </div>
+</footer>
+
+
+<!-- ════════════════════════════════════════════════════════════════════════
+     JAVASCRIPT
+════════════════════════════════════════════════════════════════════════ -->
+<script>
+'use strict';
+
+// ════════════════════════════════════════════════════════════════════════════
+//  ██  CONFIGURATION  ██████████████████████████████████████████████████████
+//  ─────────────────────────────────────────────────────────────────────────
+//  To connect your Python backend:
+//    1. Set  mockMode: false
+//    2. Set  wsUrl    to your router's WebSocket endpoint
+//    3. Set  apiUrl   to your router's REST API endpoint
+//
+//  Expected WebSocket message schema (newline-delimited JSON):
+//    { "type": "attack_detected",   "mac":"aa:...", "rssi":-62, "frames":7 }
+//    { "type": "attack_update",     "mac":"aa:...", "rssi":-65, "frames":12 }
+//    { "type": "honeypot_deployed", "mac":"aa:...", "vap_count":10 }
+//    { "type": "fingerprint",       "mac":"aa:...", "ip":"1.2.3.4", "ua":"..." }
+//    { "type": "attacker_blocked",  "mac":"aa:...", "ip":"192.168.1.x" }
+//    { "type": "system_stats",      "cpu":45, "ram":62, "pkts":1024,
+//                                   "deauths":14, "disassocs":5, "honeypots":2 }
+//    { "type": "log",               "level":"WARN", "message":"...", "ts":"..." }
+// ════════════════════════════════════════════════════════════════════════════
+
+const CFG = {
+  wsUrl:        'ws://192.168.1.1:8765',    // ← Router WebSocket URL
+  apiUrl:       'http://192.168.1.1:5000',  // ← Router REST API
+  mockMode:     true,                        // ← false when backend is running
+  mockInterval: 2600,                        // ms between mock events
+  maxLogLines:  250,
+  maxAttackers: 100,
+  sessionStart: Date.now(),
+};
+
+// ════════════════════════════════════════════════════════════════════════════
+//  SHARED STATE
+// ════════════════════════════════════════════════════════════════════════════
+const S = {
+  active:    false,
+  connected: false,
+  attackers: new Map(),    // mac → profile
+  ws:        null,
+  timers:    [],           // interval IDs for cleanup
+  rowSeq:    0,            // table row counter
+  deauths:   0,
+  disassocs: 0,
+  honeypots: 0,
+  pkts:      0,
+};
+
+// ════════════════════════════════════════════════════════════════════════════
+//  UTILITIES
+// ════════════════════════════════════════════════════════════════════════════
+const U = {
+  fmtTime(ts = Date.now()) {
+    return new Date(ts).toTimeString().slice(0, 8);
+  },
+  fmtDT(ts = Date.now()) {
+    return new Date(ts).toISOString().replace('T', ' ').slice(0, 19);
+  },
+  fmtUptime(sec) {
+    const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+    const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    return `${h}:${m}:${s}`;
+  },
+  esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  },
+
+  // RSSI → human distance
+  rssiDist(r) {
+    if (r >= -50) return '< 5m (very close)';
+    if (r >= -65) return '5–20m';
+    if (r >= -75) return '20–50m';
+    return '> 50m (distant)';
+  },
+  rssiDistShort(r) {
+    if (r >= -50) return '< 5m';
+    if (r >= -65) return '5–20m';
+    if (r >= -75) return '20–50m';
+    return '> 50m';
+  },
+
+  // RSSI → radar radius fraction [0..1]
+  rssiRadius(rssi) {
+    const t = Math.max(0, Math.min(1, (Math.max(-100, Math.min(-30, rssi)) + 30) / -70));
+    return 0.07 + t * 0.82;   // 0.07 = center, 0.89 = edge
+  },
+
+  // RSSI → hex colour
+  rssiColor(r) {
+    if (r >= -50) return '#ef4444';
+    if (r >= -65) return '#f59e0b';
+    if (r >= -75) return '#3b82f6';
+    return '#94a3b8';
+  },
+
+  // Threat score from frames + RSSI
+  threatLevel(frames, rssi) {
+    const score = frames + (rssi >= -60 ? 30 : rssi >= -75 ? 15 : 0);
+    if (score >= 60) return 'CRITICAL';
+    if (score >= 25) return 'HIGH';
+    if (score >= 10) return 'MEDIUM';
+    return 'LOW';
+  },
+
+  // Threat badge HTML
+  threatBadge(level) {
+    const styles = {
+      CRITICAL: 'bg-red-100 text-red-700 border-red-200 badge-critical',
+      HIGH:     'bg-orange-100 text-orange-700 border-orange-200',
+      MEDIUM:   'bg-amber-100 text-amber-700 border-amber-200',
+      LOW:      'bg-slate-100 text-slate-600 border-slate-200',
+    };
+    return `<span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold border ${styles[level]||styles.LOW}">${level}</span>`;
+  },
+
+  // Deterministic angle from MAC string
+  macAngle(mac) {
+    let h = 0;
+    for (let i = 0; i < mac.length; i++) { h = ((h << 5) - h) + mac.charCodeAt(i); h |= 0; }
+    return ((h >>> 0) % 10000) / 10000 * Math.PI * 2;
+  },
+
+  el(id) { return document.getElementById(id); },
+};
+
+// ════════════════════════════════════════════════════════════════════════════
+//  MOCK DATA POOLS
+//  Remove this section when connecting a real backend.
+// ════════════════════════════════════════════════════════════════════════════
+const MOCK = {
+  pool: [
+    { mac: 'aa:bb:cc:11:22:33', base: -55, label: 'Kali Linux (ath9k)' },
+    { mac: 'de:ad:be:ef:00:01', base: -70, label: 'Realtek USB Dongle'  },
+    { mac: '08:00:27:a3:bc:ef', base: -82, label: 'Monitor-mode Card'   },
+    { mac: 'f2:3c:91:05:d7:88', base: -61, label: 'Android Scanner'     },
+    { mac: '02:1a:4f:c8:33:b2', base: -91, label: 'Distant Probe'       },
+  ],
+  ips:   ['10.42.0.17','172.16.1.88','192.168.0.104','10.0.0.231','192.168.100.52'],
+  logs:  [
+    { lv:'WARN',  m:'⚠️  ATTACK DETECTED  ──  MAC={mac}  RSSI={rssi} dBm  Frames={frames}' },
+    { lv:'WARN',  m:'   Attacker is approx. {dist} (signal: {rssi} dBm)' },
+    { lv:'WARN',  m:'🕷  HONEYPOT DEPLOYING: 10 fake SSIDs against {mac}' },
+    { lv:'OK',    m:"  ✓ VAP 0: SSID='FreeWifi_Hotspot'   BSSID=02:4f:a3:1b:9e:c7" },
+    { lv:'OK',    m:"  ✓ VAP 1: SSID='xfinitywifi'         BSSID=02:1a:ff:3d:88:bc" },
+    { lv:'WARN',  m:'🕷  HONEYPOT ACTIVE: 10/10 VAPs deployed against {mac}' },
+    { lv:'WARN',  m:'🔥 TAR-PIT STARTED → {ip}  (duration=120s)' },
+    { lv:'WARN',  m:'🔒 BLOCKING attacker  MAC={mac}  IP={ip}' },
+    { lv:'WARN',  m:'🕵  FINGERPRINT CAPTURED  ip={ip}  ua=Mozilla/5.0 (X11; Linux x86_64)...' },
+    { lv:'INFO',  m:'[STATUS]  pkts={pkts}  deauths={deauths}  attackers={n}  honeypot_active=True' },
+    { lv:'INFO',  m:'IPC: notified spider_attacker.py  mac={mac}' },
+    { lv:'INFO',  m:'[WATCHDOG] Heartbeat — core_pid=1234  attacker_pid=1235' },
+    { lv:'OK',    m:'Detector re-armed for {mac}' },
+    { lv:'ERROR', m:'wifi reload timeout — retrying in 5s...' },
+  ],
+
+  pick()    { return this.pool[Math.floor(Math.random() * this.pool.length)]; },
+  pickIp()  { return this.ips[Math.floor(Math.random() * this.ips.length)]; },
+  jitter(b) { return b + Math.round((Math.random() - 0.5) * 10); },
+
+  fmt(tpl, vars) {
+    return tpl.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '?');
+  },
+};
+
+// ════════════════════════════════════════════════════════════════════════════
+//  MOCK WEBSOCKET
+//  Simulates spider_core.py + spider_attacker.py event stream.
+//  Swap for: new WebSocket(CFG.wsUrl) when backend is ready.
+// ════════════════════════════════════════════════════════════════════════════
+class MockWS {
+  constructor(handler) {
+    this.handler   = handler;
+    this.timer     = null;
+    this._seen     = new Set();
+    this._pkts     = 0;
+    this._deauths  = 0;
+    this._honeypots = 0;
+  }
+
+  connect() {
+    setTimeout(() => {
+      this._emit({ type:'log', lv:'INFO', ts:U.fmtDT(), message:'Sniffer started on interface: wlan0mon' });
+      this._emit({ type:'log', lv:'INFO', ts:U.fmtDT(), message:"BPF filter: 'type mgt subtype deauth or type mgt subtype disassoc'" });
+      this._emit({ type:'log', lv:'OK',   ts:U.fmtDT(), message:'Preflight complete. All systems nominal.' });
+      this._emit({ type:'connected' });
+    }, 550);
+    this.timer = setInterval(() => this._tick(), CFG.mockInterval);
+  }
+
+  disconnect() {
+    clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  _emit(ev) { this.handler(ev); }
+
+  _tick() {
+    const att    = MOCK.pick();
+    const rssi   = MOCK.jitter(att.base);
+    const { mac } = att;
+    const ip     = MOCK.pickIp();
+    const isNew  = !this._seen.has(mac);
+
+    this._pkts    += Math.floor(Math.random() * 25) + 3;
+    this._deauths += Math.floor(Math.random() * 7)  + 1;
+
+    // System stats every tick
+    this._emit({
+      type:'system_stats',
+      cpu:  18 + Math.round(Math.random() * 50),
+      ram:  30 + Math.round(Math.random() * 35),
+      pkts: this._pkts,
+      deauths:  this._deauths,
+      disassocs: Math.floor(this._deauths * 0.38),
+      honeypots: this._honeypots,
+    });
+
+    const roll = Math.random();
+
+    if (roll < 0.38) {
+      // Attack event
+      const frames = Math.floor(Math.random() * 45) + 5;
+      this._seen.add(mac);
+      this._emit({ type: isNew ? 'attack_detected' : 'attack_update', mac, rssi, frames, ip, ts: U.fmtDT() });
+
+      if (isNew || Math.random() < 0.25) {
+        setTimeout(() => {
+          this._honeypots++;
+          this._emit({ type:'honeypot_deployed', mac, rssi, vap_count:10, ts:U.fmtDT() });
+        }, 750);
+      }
+      if (Math.random() < 0.3) {
+        setTimeout(() => {
+          this._emit({
+            type:'fingerprint', mac, ip,
+            ua:'Mozilla/5.0 (X11; Linux x86_64; rv:115.0) Gecko Firefox/115.0',
+            tz:'Europe/London', canvas:'a3f9e1c8d7b4', webrtcIp: ip, ts:U.fmtDT(),
+          });
+        }, 1400);
+      }
+    } else if (roll < 0.52 && this._seen.size > 0) {
+      const bMac = [...this._seen][0];
+      this._emit({ type:'attacker_blocked', mac:bMac, ip, ts:U.fmtDT() });
+    } else {
+      const tmpl = MOCK.logs[Math.floor(Math.random() * MOCK.logs.length)];
+      this._emit({
+        type:'log', lv: tmpl.lv, ts: U.fmtDT(),
+        message: MOCK.fmt(tmpl.m, { mac, rssi, ip, dist:U.rssiDist(rssi),
+          frames: Math.floor(Math.random()*40)+5,
+          pkts: this._pkts, deauths: this._deauths, n: this._seen.size }),
+      });
+    }
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  RADAR CANVAS ENGINE
+// ════════════════════════════════════════════════════════════════════════════
+const Radar = {
+  cv: null, cx2d: null,
+  W: 0, H: 0, cx: 0, cy: 0, maxR: 0,
+  sweep: 0,
+  blips: [],   // { mac, rssi, r, angle, color, age, phase }
+  raf:   null,
+
+  init() {
+    this.cv   = U.el('radarCanvas');
+    this.cx2d = this.cv.getContext('2d');
+    this._resize();
+    window.addEventListener('resize', () => this._resize());
+    this._loop();
+  },
+
+  _resize() {
+    const wrap = this.cv.parentElement;
+    const sz   = Math.min(wrap.clientWidth, wrap.clientHeight || 999);
+    const dpr  = window.devicePixelRatio || 1;
+    this.cv.width  = sz * dpr;
+    this.cv.height = sz * dpr;
+    this.cv.style.width  = sz + 'px';
+    this.cv.style.height = sz + 'px';
+    this.cx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.W = sz; this.H = sz;
+    this.cx = sz / 2; this.cy = sz / 2;
+    this.maxR = sz * 0.43;
+  },
+
+  addBlip(mac, rssi) {
+    const existing = this.blips.find(b => b.mac === mac);
+    const r     = U.rssiRadius(rssi) * this.maxR;
+    const color = U.rssiColor(rssi);
+    if (existing) {
+      Object.assign(existing, { rssi, r, color, age: 0, phase: 0 });
+    } else {
+      this.blips.push({ mac, rssi, r, color, age: 0, phase: Math.random() * Math.PI * 2,
+                        angle: U.macAngle(mac) });
+    }
+  },
+
+  removeBlip(mac) { this.blips = this.blips.filter(b => b.mac !== mac); },
+  clearBlips()    { this.blips = []; },
+
+  _loop() {
+    let last = 0;
+    const FPS = 30, interval = 1000 / FPS;
+    const tick = (ts) => {
+      if (ts - last >= interval) {
+        last = ts;
+        this._draw();
+        this.blips.forEach(b => { b.age += 1/FPS; b.phase += 0.05; });
+        this.blips = this.blips.filter(b => b.age < 90);
+      }
+      this.raf = requestAnimationFrame(tick);
+    };
+    this.raf = requestAnimationFrame(tick);
+  },
+
+  _draw() {
+    const { cx2d: c, cx, cy, maxR, W, H } = this;
+    c.clearRect(0, 0, W, H);
+
+    // ── Background ──────────────────────────────────────────────────────────
+    c.fillStyle = '#030712';
+    c.fillRect(0, 0, W, H);
+
+    // ── Radial gradient overlay ──────────────────────────────────────────────
+    const grad = c.createRadialGradient(cx, cy, 0, cx, cy, maxR);
+    grad.addColorStop(0,   'rgba(0,255,100,0.04)');
+    grad.addColorStop(0.6, 'rgba(0,255,100,0.01)');
+    grad.addColorStop(1,   'rgba(0,0,0,0)');
+    c.fillStyle = grad;
+    c.fillRect(0, 0, W, H);
+
+    // ── Concentric zone circles ──────────────────────────────────────────────
+    const zones = [
+      { f: 0.25, lbl:'5m',  lw: 1,   col:'rgba(0,255,120,0.14)', dash:[3,5] },
+      { f: 0.50, lbl:'20m', lw: 1,   col:'rgba(0,255,120,0.14)', dash:[3,5] },
+      { f: 0.75, lbl:'50m', lw: 1,   col:'rgba(0,255,120,0.12)', dash:[2,6] },
+      { f: 1.00, lbl:'',    lw: 1.5, col:'rgba(0,255,120,0.22)', dash:[]    },
+    ];
+    zones.forEach(z => {
+      const r = maxR * z.f;
+      c.beginPath(); c.arc(cx, cy, r, 0, Math.PI*2);
+      c.strokeStyle = z.col; c.lineWidth = z.lw;
+      c.setLineDash(z.dash); c.stroke(); c.setLineDash([]);
+      if (z.lbl) {
+        c.fillStyle = 'rgba(0,200,100,0.4)';
+        c.font = `${Math.max(8, W*0.026)}px JetBrains Mono,monospace`;
+        c.fillText(z.lbl, cx + r + 3, cy - 3);
+      }
+    });
+
+    // ── Cross-hair ───────────────────────────────────────────────────────────
+    c.strokeStyle = 'rgba(0,255,120,0.08)'; c.lineWidth = 1; c.setLineDash([]);
+    [[cx-maxR,cy,cx+maxR,cy],[cx,cy-maxR,cx,cy+maxR]].forEach(([x1,y1,x2,y2]) => {
+      c.beginPath(); c.moveTo(x1,y1); c.lineTo(x2,y2); c.stroke();
+    });
+    const d = maxR * 0.707;
+    c.strokeStyle = 'rgba(0,255,120,0.05)';
+    [[cx-d,cy-d,cx+d,cy+d],[cx+d,cy-d,cx-d,cy+d]].forEach(([x1,y1,x2,y2]) => {
+      c.beginPath(); c.moveTo(x1,y1); c.lineTo(x2,y2); c.stroke();
+    });
+
+    // ── Sweep cone ──────────────────────────────────────────────────────────
+    this.sweep = (this.sweep + 0.022) % (Math.PI * 2);
+    const TRAIL = 8;
+    for (let i = TRAIL; i >= 0; i--) {
+      const a = this.sweep - i * 0.042;
+      const alpha = (1 - i / TRAIL) * 0.45;
+      c.beginPath(); c.moveTo(cx, cy);
+      c.arc(cx, cy, maxR, a - 0.045, a + 0.045);
+      c.closePath();
+      c.fillStyle = `rgba(0,255,120,${alpha})`; c.fill();
+    }
+    // Leading edge
+    c.beginPath(); c.moveTo(cx, cy);
+    c.lineTo(cx + Math.cos(this.sweep)*maxR, cy + Math.sin(this.sweep)*maxR);
+    c.strokeStyle = 'rgba(0,255,120,0.85)'; c.lineWidth = 1.5; c.stroke();
+
+    // ── Attacker blips ───────────────────────────────────────────────────────
+    this.blips.forEach(b => {
+      const bx = cx + Math.cos(b.angle) * b.r;
+      const by = cy + Math.sin(b.angle) * b.r;
+      const fade = b.age < 50 ? 1 : Math.max(0, 1 - (b.age - 50) / 40);
+      const pSz  = 4 + Math.sin(b.phase) * 2.2;
+
+      // Parse color components
+      const hx  = b.color.slice(1);
+      const [r,g,bl2] = [0,2,4].map(i => parseInt(hx.slice(i,i+2),16));
+
+      // Glow rings
+      [[3.2, 0.10],[2.0, 0.22]].forEach(([mul, al]) => {
+        c.beginPath(); c.arc(bx,by,pSz*mul,0,Math.PI*2);
+        c.fillStyle = `rgba(${r},${g},${bl2},${al*fade})`; c.fill();
+      });
+      // Core
+      c.beginPath(); c.arc(bx,by,pSz,0,Math.PI*2);
+      c.fillStyle = `rgba(${r},${g},${bl2},${0.92*fade})`; c.fill();
+
+      // Label (last 5 chars of MAC)
+      if (fade > 0.35 && W > 200) {
+        c.fillStyle = `rgba(255,255,255,${0.65*fade})`;
+        c.font = `${Math.max(8,W*0.021)}px JetBrains Mono,monospace`;
+        c.fillText(b.mac.slice(-5), bx + pSz + 3, by - 2);
+      }
+    });
+
+    // ── Center marker ───────────────────────────────────────────────────────
+    c.beginPath(); c.arc(cx,cy,3.5,0,Math.PI*2);
+    c.fillStyle='rgba(0,255,120,0.9)'; c.fill();
+    c.strokeStyle='rgba(0,255,120,0.45)'; c.lineWidth=1;
+    [[-7,0,7,0],[0,-7,0,7]].forEach(([x1,y1,x2,y2])=>{
+      c.beginPath();c.moveTo(cx+x1,cy+y1);c.lineTo(cx+x2,cy+y2);c.stroke();
+    });
+    c.fillStyle='rgba(0,200,100,0.3)';
+    c.font=`${Math.max(7,W*0.019)}px JetBrains Mono,monospace`;
+    c.textAlign='center';
+    c.fillText('ROUTER',cx,cy+15);
+    c.textAlign='left';
+  },
+};
+
+// ════════════════════════════════════════════════════════════════════════════
+//  TERMINAL
+// ════════════════════════════════════════════════════════════════════════════
+const Term = {
+  el: null, count: 0,
+
+  init() { this.el = U.el('terminal'); },
+
+  log(level, msg, ts = null) {
+    const ts2 = ts || U.fmtDT();
+    const COL = {
+      INFO:'text-slate-400', WARN:'text-amber-400', ERROR:'text-red-400',
+      OK:'text-emerald-400', CMD:'text-violet-400', STEP:'text-sky-400',
+    };
+    const TAG = {
+      INFO:'[INFO ]', WARN:'[WARN ]', ERROR:'[ERROR]',
+      OK:'[ OK  ]',  CMD:'[ CMD ]',  STEP:'[STEP ]',
+    };
+    if (this.count >= CFG.maxLogLines) {
+      const first = this.el.querySelector('.log-entry');
+      if (first) { first.remove(); this.count--; }
+    }
+    const div = document.createElement('div');
+    div.className = `log-entry ${COL[level]||'text-slate-300'}`;
+    div.innerHTML =
+      `<span class="text-slate-600 select-none">${U.esc(ts2)}</span>` +
+      `  <span class="opacity-60">${TAG[level]||'[     ]'}</span>` +
+      `  <span>${U.esc(msg)}</span>`;
+    this.el.appendChild(div);
+    this.count++;
+    if (U.el('autoScrollChk').checked) this.el.scrollTop = this.el.scrollHeight;
+    U.el('logCountBadge').textContent = `${this.count} events`;
+  },
+
+  clear() {
+    this.el.innerHTML = '<div class="text-slate-600 select-none">─── Log cleared ──────────────────────────────</div>';
+    this.count = 0;
+    U.el('logCountBadge').textContent = '0 events';
+  },
+};
+
+// ════════════════════════════════════════════════════════════════════════════
+//  ATTACKER TABLE
+// ════════════════════════════════════════════════════════════════════════════
+const Table = {
+  tbody: null, emptyRow: null,
+
+  init() {
+    this.tbody    = U.el('tblBody');
+    this.emptyRow = U.el('emptyRow');
+  },
+
+  upsert(p) {
+    const rowId   = 'r-' + p.mac.replace(/:/g,'');
+    const existing = document.getElementById(rowId);
+    if (existing) {
+      this._patch(existing, p);
+    } else {
+      if (this.emptyRow.parentNode) this.tbody.removeChild(this.emptyRow);
+      const tr = document.createElement('tr');
+      tr.id = rowId;
+      tr.className = 'row-in border-b border-slate-50 hover:bg-sky-50/30 transition-colors group';
+      tr.innerHTML = this._html(++S.rowSeq, p);
+      this.tbody.insertBefore(tr, this.tbody.firstChild);
+    }
+    const n = S.attackers.size;
+    U.el('attackerBadge').textContent = `${n} captured`;
+    U.el('hdrThreats').textContent    = n;
+  },
+
+  _patch(tr, p) {
+    const q = s => tr.querySelector(`[data-${s}]`);
+    const set = (sel, val) => { const e = q(sel); if (e) e.textContent = val; };
+    const setHTML = (sel, val) => { const e = q(sel); if (e) e.innerHTML = val; };
+
+    // Flash frames counter on update
+    const fc = q('frames');
+    if (fc) {
+      fc.textContent = p.frames;
+      fc.classList.add('text-emerald-500');
+      setTimeout(() => fc.classList.remove('text-emerald-500'), 700);
+    }
+    set('rssi',     `${p.rssi} dBm`);
+    set('dist',     U.rssiDistShort(p.rssi));
+    set('lastseen', U.fmtTime(p.lastSeen));
+    if (p.webrtcIp) set('webrtc', p.webrtcIp);
+    setHTML('threat', U.threatBadge(U.threatLevel(p.frames, p.rssi)));
+  },
+
+  _html(idx, p) {
+    const m = U.esc(p.mac);
+    const t = U.threatLevel(p.frames, p.rssi);
+    return `
+      <td class="px-4 py-3 text-slate-300 font-mono text-right">${idx}</td>
+      <td class="px-4 py-3">
+        <div class="flex items-center gap-2">
+          <div class="w-2 h-2 rounded-full flex-shrink-0" style="background:${U.rssiColor(p.rssi)}"></div>
+          <span class="font-mono font-semibold text-slate-800 tracking-tight">${m}</span>
+        </div>
+      </td>
+      <td class="px-4 py-3 text-slate-400 font-mono">${U.fmtTime(p.firstSeen)}</td>
+      <td class="px-4 py-3 text-slate-400 font-mono" data-lastseen>${U.fmtTime(p.lastSeen)}</td>
+      <td class="px-4 py-3 text-right font-bold font-mono text-slate-700 transition-colors" data-frames>${p.frames}</td>
+      <td class="px-4 py-3 text-right font-mono text-slate-500" data-rssi>${p.rssi} dBm</td>
+      <td class="px-4 py-3 text-slate-600" data-dist>${U.rssiDistShort(p.rssi)}</td>
+      <td class="px-4 py-3 font-mono text-violet-600" data-webrtc>${U.esc(p.webrtcIp || '—')}</td>
+      <td class="px-4 py-3 text-center" data-threat>${U.threatBadge(t)}</td>
+      <td class="px-4 py-3 text-center">
+        <button onclick="Dashboard.blockOne('${m}')"
+          class="text-xs px-2.5 py-1 rounded-lg font-semibold
+                 text-red-600 bg-red-50 border border-red-200
+                 hover:bg-red-100 hover:border-red-300 transition-colors">
+          Block
+        </button>
+      </td>`;
+  },
+
+  remove(mac) {
+    const tr = document.getElementById('r-' + mac.replace(/:/g,''));
+    if (!tr) return;
+    tr.style.transition = 'opacity 0.35s, transform 0.35s';
+    tr.style.opacity    = '0';
+    tr.style.transform  = 'translateX(8px)';
+    setTimeout(() => {
+      tr.remove();
+      if (!this.tbody.querySelector('tr:not(#emptyRow)')) {
+        this.tbody.appendChild(this.emptyRow);
+      }
+      U.el('attackerBadge').textContent = `${S.attackers.size} captured`;
+    }, 360);
+  },
+
+  clear() {
+    [...this.tbody.querySelectorAll('tr:not(#emptyRow)')].forEach(r => r.remove());
+    this.tbody.appendChild(this.emptyRow);
+    S.rowSeq = 0;
+    U.el('attackerBadge').textContent = '0 captured';
+  },
+};
+
+// ════════════════════════════════════════════════════════════════════════════
+//  EVENT PROCESSOR
+//  Handles all WebSocket events (mock or real) and updates the UI.
+// ════════════════════════════════════════════════════════════════════════════
+function onEvent(ev) {
+  switch (ev.type) {
+
+    case 'connected':
+      S.connected = true;
+      _setConn(true);
+      Term.log('OK', '🔗 WebSocket connected to spider_core.py backend');
+      break;
+
+    case 'disconnected':
+      S.connected = false;
+      _setConn(false);
+      Term.log('ERROR', '⚡ Connection lost — attempting reconnect...');
+      break;
+
+    case 'log':
+      Term.log(ev.lv || ev.level || 'INFO', ev.message, ev.ts);
+      break;
+
+    case 'attack_detected': {
+      const prof = {
+        mac:      ev.mac, rssi: ev.rssi, frames: ev.frames || 1,
+        firstSeen: Date.now(), lastSeen: Date.now(),
+        webrtcIp:  ev.ip || null,
+      };
+      S.attackers.set(ev.mac, prof);
+      Radar.addBlip(ev.mac, ev.rssi);
+      Table.upsert(prof);
+      Term.log('WARN', `⚠️  ATTACK DETECTED — MAC=${ev.mac}  RSSI=${ev.rssi} dBm  Dist: ${U.rssiDist(ev.rssi)}`, ev.ts);
+      _updateHdrThreats();
+      _updateRadarSummary();
+      _flashThreat();
+      break;
+    }
+
+    case 'attack_update': {
+      const ex = S.attackers.get(ev.mac);
+      if (ex) {
+        ex.rssi = ev.rssi; ex.frames = ev.frames || ex.frames + 1; ex.lastSeen = Date.now();
+        Radar.addBlip(ev.mac, ev.rssi);
+        Table.upsert(ex);
+        _updateRadarSummary();
+      }
+      break;
+    }
+
+    case 'honeypot_deployed':
+      S.honeypots++;
+      U.el('honeypotNum').textContent  = S.honeypots;
+      U.el('hdrHoneypots').textContent = S.honeypots;
+      Term.log('WARN', `🕷  HONEYPOT ACTIVE: ${ev.vap_count}/10 VAPs against ${ev.mac}`, ev.ts);
+      break;
+
+    case 'fingerprint': {
+      const at = S.attackers.get(ev.mac);
+      if (at) { at.webrtcIp = ev.webrtcIp || ev.ip; Table.upsert(at); }
+      Term.log('WARN', `🕵  FINGERPRINT CAPTURED  ip=${ev.ip}  ua=${(ev.ua||'').slice(0,55)}...`, ev.ts);
+      break;
+    }
+
+    case 'attacker_blocked':
+      Term.log('OK', `🔒 BLOCKED  MAC=${ev.mac}  IP=${ev.ip||'?'}`, ev.ts);
+      break;
+
+    case 'system_stats':
+      _updateStats(ev);
+      break;
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+function _setConn(on) {
+  U.el('connDot').className   = `w-2 h-2 rounded-full flex-shrink-0 ${on?'bg-emerald-500 dot-blink':'bg-slate-300'}`;
+  U.el('connLabel').textContent = on ? 'Connected' : 'Offline';
+  U.el('connLabel').className   = on ? 'text-emerald-600 font-medium' : 'text-slate-500 font-medium';
+  U.el('termStatusDot').className  = `w-1.5 h-1.5 rounded-full ${on?'bg-emerald-500 dot-blink':'bg-slate-600'}`;
+  U.el('termStatusText').textContent = on ? 'capturing' : 'idle';
+  U.el('uptimeDot').className = on ? 'w-1.5 h-1.5 rounded-full bg-emerald-400 dot-blink' : 'w-1.5 h-1.5 rounded-full bg-slate-300';
+}
+
+function _updateStats(s) {
+  const set = (id, v) => { const e=U.el(id); if(e) e.style.width = v+'%'; };
+  const cpu = s.cpu || 0, ram = s.ram || 0;
+
+  // CPU
+  set('cpuBar', cpu); set('hdrCpuBar', cpu);
+  U.el('cpuPct').textContent   = cpu+'%';
+  U.el('hdrCpuPct').textContent = cpu+'%';
+  const cpuGrad = cpu>80 ? 'from-red-400 to-red-600' : cpu>60 ? 'from-amber-400 to-amber-600' : 'from-blue-400 to-blue-600';
+  U.el('cpuBar').className = `h-full bg-gradient-to-r ${cpuGrad} rounded-full stat-bar`;
+
+  // RAM
+  set('ramBar', ram); set('hdrRamBar', ram);
+  U.el('ramPct').textContent   = ram+'%';
+  U.el('hdrRamPct').textContent = ram+'%';
+
+  // Counters
+  if (s.pkts !== undefined) {
+    S.pkts = s.pkts;
+    U.el('pktsNum').textContent = s.pkts.toLocaleString();
+    U.el('hdrPkts').textContent = s.pkts.toLocaleString();
+  }
+  if (s.deauths  !== undefined) { S.deauths  = s.deauths;  U.el('deauthNum').textContent  = s.deauths;  U.el('hdrDeauths').textContent  = s.deauths; }
+  if (s.disassocs!== undefined) { S.disassocs= s.disassocs; U.el('disassocNum').textContent = s.disassocs; }
+  if (s.honeypots!== undefined) { S.honeypots= s.honeypots; U.el('honeypotNum').textContent = s.honeypots; U.el('hdrHoneypots').textContent = s.honeypots; }
+}
+
+function _updateHdrThreats() {
+  const n = S.attackers.size;
+  U.el('hdrThreats').textContent = n;
+  U.el('attackerBadge').textContent = `${n} captured`;
+}
+
+function _updateRadarSummary() {
+  const el = U.el('radarSummary');
+  if (!S.attackers.size) {
+    el.innerHTML = '<p class="text-xs text-slate-400 text-center w-full">No attackers on radar</p>';
+    return;
+  }
+  let closest = null;
+  S.attackers.forEach(p => { if (!closest || p.rssi > closest.rssi) closest = p; });
+  el.innerHTML = `
+    <div class="w-full space-y-1">
+      <div class="flex items-center justify-between">
+        <span class="text-xs text-slate-500">
+          <strong class="text-slate-700">${S.attackers.size}</strong>
+          attacker${S.attackers.size>1?'s':''} on radar
+        </span>
+        <span class="text-xs font-mono font-bold text-red-600">
+          Closest: ${U.rssiDistShort(closest.rssi)}
+        </span>
+      </div>
+      <div class="text-xs text-slate-400 font-mono truncate">
+        ${closest.mac} · ${closest.rssi} dBm
+      </div>
+    </div>`;
+}
+
+function _flashThreat() {
+  const dot = U.el('radarDot');
+  dot.className = 'w-2 h-2 rounded-full bg-red-500 dot-blink';
+  setTimeout(() => { dot.className = 'w-2 h-2 rounded-full bg-emerald-500 dot-blink'; }, 4000);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  DASHBOARD CONTROLLER
+// ════════════════════════════════════════════════════════════════════════════
+const Dashboard = {
+
+  toggle() {
+    S.active = !S.active;
+    const btn = U.el('defenseBtn');
+    const [icon, text, ring, dot] = ['btnIcon','btnText','btnRing','btnActiveDot'].map(U.el);
+
+    if (S.active) {
+      // ACTIVATE
+      btn.classList.remove('bg-slate-800','border-slate-700','hover:bg-slate-700','focus:ring-slate-400');
+      btn.classList.add('bg-emerald-600','border-emerald-400','hover:bg-emerald-500','focus:ring-emerald-400','btn-pulse');
+      icon.textContent = '⚡';
+      text.textContent = 'DEFENSE ACTIVE';
+      ring.classList.remove('hidden');
+      dot.classList.remove('hidden');
+
+      U.el('sysBadge').textContent = 'Active';
+      U.el('sysBadge').className   = 'text-xs bg-red-50 text-red-600 border border-red-200 rounded-full px-2.5 py-0.5 font-medium dot-blink';
+      U.el('radarOverlay').style.display = 'none';
+
+      Term.log('OK',   '══════ Spider-Web Defense System ACTIVATED ══════');
+      Term.log('INFO', `Session start: ${U.fmtDT()}`);
+      Term.log('INFO', `Mode: ${CFG.mockMode ? 'MOCK (simulation)' : 'LIVE (backend connected)'}`);
+
+      this._connect();
+      this._startTimers();
+
+    } else {
+      // DEACTIVATE
+      btn.classList.remove('bg-emerald-600','border-emerald-400','hover:bg-emerald-500','focus:ring-emerald-400','btn-pulse');
+      btn.classList.add('bg-slate-800','border-slate-700','hover:bg-slate-700','focus:ring-slate-400');
+      icon.textContent = '🕷';
+      text.textContent = 'Activate Spider-Web Defense';
+      ring.classList.add('hidden');
+      dot.classList.add('hidden');
+
+      U.el('sysBadge').textContent = 'Standby';
+      U.el('sysBadge').className   = 'text-xs bg-slate-100 text-slate-500 border border-slate-200 rounded-full px-2.5 py-0.5 font-medium transition-colors';
+      U.el('radarOverlay').style.display = '';
+
+      Term.log('WARN', '══════ Defense System DEACTIVATED ══════');
+      this._disconnect();
+      this._stopTimers();
+    }
+  },
+
+  _connect() {
+    if (CFG.mockMode) {
+      S.ws = new MockWS(onEvent);
+      S.ws.connect();
+    } else {
+      // ════════════════════════════════════════════════════════════════════
+      //  TODO: uncomment and adjust when Python backend is running:
+      //
+      //  const ws = new WebSocket(CFG.wsUrl);
+      //  ws.onopen    = () => onEvent({ type: 'connected' });
+      //  ws.onclose   = () => { onEvent({ type: 'disconnected' }); _reconnect(); };
+      //  ws.onerror   = (e) => Term.log('ERROR', `WS error: ${e.message||'unknown'}`);
+      //  ws.onmessage = (e) => { try { onEvent(JSON.parse(e.data)); } catch(err) {} };
+      //  S.ws = ws;
+      // ════════════════════════════════════════════════════════════════════
+      Term.log('ERROR', 'Live mode: Set CFG.mockMode=false and CFG.wsUrl to your router IP.');
+    }
+  },
+
+  _disconnect() {
+    if (S.ws) {
+      if (typeof S.ws.disconnect === 'function') S.ws.disconnect();
+      else if (S.ws.readyState === WebSocket.OPEN) S.ws.close();
+      S.ws = null;
+    }
+    _setConn(false);
+  },
+
+  _startTimers() {
+    CFG.sessionStart = Date.now();
+    // Uptime ticker
+    const upT = setInterval(() => {
+      const sec = Math.floor((Date.now() - CFG.sessionStart) / 1000);
+      const str = U.fmtUptime(sec);
+      U.el('hdrUptime').textContent  = str;
+      U.el('uptimeNum').textContent  = str.length > 5 ? str.slice(0,5) : str;
+    }, 1000);
+    S.timers.push(upT);
+  },
+
+  _stopTimers() {
+    S.timers.forEach(clearInterval);
+    S.timers = [];
+  },
+
+  clearLog()       { Term.clear(); },
+  clearAttackers() {
+    S.attackers.clear(); Radar.clearBlips(); Table.clear();
+    _updateHdrThreats(); _updateRadarSummary();
+    U.el('hdrThreats').textContent = '0';
+    Term.log('INFO', 'Attacker profiles cleared by operator.');
+  },
+
+  blockOne(mac) {
+    if (!S.attackers.has(mac)) return;
+    S.attackers.delete(mac);
+    Radar.removeBlip(mac);
+    Table.remove(mac);
+    _updateHdrThreats();
+    _updateRadarSummary();
+    Term.log('OK', `🔒 Manual block: ${mac}`);
+    // Real mode: fetch(`${CFG.apiUrl}/block`, {method:'POST',body:JSON.stringify({mac}),...})
+  },
+
+  exportJSON() {
+    const rows = [...S.attackers.values()].map(p => ({
+      mac:       p.mac,
+      rssi:      p.rssi,
+      frames:    p.frames,
+      distance:  U.rssiDistShort(p.rssi),
+      webrtcIp:  p.webrtcIp || null,
+      firstSeen: new Date(p.firstSeen).toISOString(),
+      lastSeen:  new Date(p.lastSeen).toISOString(),
+      threat:    U.threatLevel(p.frames, p.rssi),
+    }));
+    const blob = new Blob([JSON.stringify(rows,null,2)], {type:'application/json'});
+    const url  = URL.createObjectURL(blob);
+    const a    = Object.assign(document.createElement('a'), {
+      href: url, download: `spider_profiles_${Date.now()}.json`,
+    });
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 200);
+    Term.log('INFO', `Exported ${rows.length} attacker profiles.`);
+  },
+};
+
+// ════════════════════════════════════════════════════════════════════════════
+//  GLOBAL CLOCK  (runs independently of defense toggle)
+// ════════════════════════════════════════════════════════════════════════════
+setInterval(() => {
+  const t = U.fmtTime();
+  U.el('footerClock').textContent = t;
+  U.el('termClock').textContent   = t;
+  U.el('radarTs').textContent     = t;
+}, 1000);
+
+// ════════════════════════════════════════════════════════════════════════════
+//  INIT
+// ════════════════════════════════════════════════════════════════════════════
+document.addEventListener('DOMContentLoaded', () => {
+  Radar.init();
+  Term.init();
+  Table.init();
+
+  // Hide mock badge if live mode
+  if (!CFG.mockMode) U.el('footerMock').style.display = 'none';
+
+  // Set initial clock
+  const t = U.fmtTime();
+  U.el('footerClock').textContent = t;
+  U.el('termClock').textContent   = t;
+  U.el('radarTs').textContent     = t;
+});
+</script>
+</body>
+</html>

@@ -73,6 +73,10 @@ from typing import Dict, List, Optional, Set, Tuple
 # spider_attacker.py listens here; spider_core.py connects and writes events.
 SPIDER_ATTACKER_IPC_SOCK = "/tmp/spider_ipc.sock"
 
+# Path of the Unix Domain Socket shared with spider_web.py (dashboard API server)
+# spider_web.py listens here; spider_core.py connects and writes richer JSON events.
+SPIDER_WEB_IPC_SOCK = "/tmp/spider_web.sock"
+
 # ── Third-Party (Scapy) ──────────────────────────────────────────────────────
 try:
     from scapy.all import (
@@ -943,6 +947,11 @@ class SpiderCore:
         # If spider_attacker.py is not running the send is silently skipped.
         self._notify_attacker_engine(profile)
 
+        # ── Notify spider_web.py dashboard (non-blocking, best-effort) ─────────
+        # Sends a richer JSON event (includes frame count + timestamp) so the
+        # browser dashboard can update the radar and attacker table in real-time.
+        self._notify_web_server(profile)
+
         # ── Trigger honeypot deployment ───────────────────────────────────────
         if not self.args.no_honeypot:
             self.honeypot.deploy(profile)
@@ -1002,6 +1011,47 @@ class SpiderCore:
             )
         except (OSError, socket.timeout) as exc:
             self.log.debug("IPC notify failed: %s", exc)
+
+    def _notify_web_server(self, profile: AttackerProfile) -> None:
+        """
+        Send a rich JSON event to spider_web.py over SPIDER_WEB_IPC_SOCK.
+
+        JSON schema (superset of the attacker IPC schema):
+          {
+            "type":   "attack_detected",
+            "mac":    "aa:bb:cc:dd:ee:ff",
+            "rssi":   -62,
+            "frames": 7,
+            "ts":     "2026-05-29T17:23:11"
+          }
+
+        Failure modes handled identically to _notify_attacker_engine:
+          • ENOENT  – spider_web.py not running (socket does not exist)
+          • ECONNREFUSED – socket exists but no listener
+          • Timeout – silently dropped (non-blocking path)
+        """
+        if not os.path.exists(SPIDER_WEB_IPC_SOCK):
+            return  # Dashboard server not running — skip silently
+
+        event = json.dumps(
+            {
+                "type":   "attack_detected",
+                "mac":    profile.mac,
+                "rssi":   profile.rssi,
+                "frames": profile.frame_count,
+                "ts":     datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
+            },
+            separators=(",", ":"),
+        ).encode("utf-8") + b"\n"
+
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(1.0)             # Tight timeout — never block the sniffer
+                s.connect(SPIDER_WEB_IPC_SOCK)
+                s.sendall(event)
+            self.log.debug("Web IPC: notified spider_web.py  mac=%s", profile.mac)
+        except (OSError, socket.timeout) as exc:
+            self.log.debug("Web IPC notify failed: %s", exc)
 
     def _signal_handler(self, signum, _frame) -> None:
         """Handle SIGINT / SIGTERM gracefully."""
